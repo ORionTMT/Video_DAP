@@ -67,9 +67,63 @@ Please download the pretrained model: https://huggingface.co/Insta360-Research/D
 
 ## 📒 Inference
 
-```Bash
-python test/infer.py 
+### Single image
+
+```bash
+# Create a text file listing image paths (one per line)
+echo "path/to/your/image.png" > datasets/test.txt
+
+python test/infer.py --txt datasets/test.txt --output output/ --vis 10m
 ```
+
+Output: `output/depth_npy/`, `output/depth_vis_gray_10m/`, `output/depth_vis_color_10m/`
+
+### Panorama video
+
+Run depth estimation on every frame of an ERP panorama video:
+
+```bash
+python test/infer_video.py \
+  --video path/to/panorama.mp4 \
+  --output video_depth_output \
+  --vis 10m
+```
+
+Output:
+- `video_depth_output/depth_npy/` — per-frame `.npy` depth arrays
+- `video_depth_output/depth_video_gray.mp4` — grayscale depth video
+- `video_depth_output/depth_video_color.mp4` — colorized depth video
+- `video_depth_output/side_by_side.mp4` — RGB + depth side-by-side
+
+Add `--save_frames` to also save per-frame PNGs.
+
+### Single image → 3D point cloud or mesh
+
+Convert a single ERP image + its depth map to a 3D point cloud (`.ply`):
+
+```bash
+# Point cloud
+python test/erp_to_pointcloud.py \
+  --image path/to/image.png \
+  --depth_npy output/depth_npy/000001.npy \
+  --max_depth 10 \
+  --output output/pointcloud.ply
+
+# Triangle mesh (add --mesh)
+python test/erp_to_pointcloud.py \
+  --image path/to/image.png \
+  --depth_npy output/depth_npy/000001.npy \
+  --max_depth 10 \
+  --mesh \
+  --edge_thresh 0.5 \
+  --clip_depth 8 \
+  --output output/mesh.ply
+```
+
+Key arguments:
+- `--max_depth`: scale factor mapping relative depth [0,1] to meters (e.g. `10` → 0–10 m)
+- `--clip_depth`: discard points farther than this distance in meters (removes noisy far background)
+- `--edge_thresh`: skip triangles where adjacent depth values differ by more than this fraction of `max_depth` (reduces stretched faces at object edges)
 
 
 ## 🚀 Evaluation
