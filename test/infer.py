@@ -49,26 +49,17 @@ def load_model(config):
     print("✅ Model loaded successfully.\n")
     return m, device
 
-def infer_raw(model, device, img_rgb_u8: np.ndarray) -> np.ndarray:
+def infer_raw(model, device, img_bgr_u8: np.ndarray) -> np.ndarray:
     """
-    img_rgb_u8: HWC uint8 RGB
-    return: pred float32 (H,W)
+    img_bgr_u8: HWC uint8 BGR (as read by cv2.imread)
+    return: pred float32 (H,W), metric depth
     """
-    img = img_rgb_u8.astype(np.float32) / 255.0
-    tensor = torch.from_numpy(img.transpose(2, 0, 1)).unsqueeze(0).to(device)
-
-    with torch.inference_mode():
-        outputs = model(tensor)
-
-        if isinstance(outputs, dict) and "pred_depth" in outputs:
-            if "pred_mask" in outputs:
-                mask = 1 - outputs["pred_mask"]
-                mask = mask > 0.5
-                outputs["pred_depth"][~mask] = 1
-            pred = outputs["pred_depth"][0].detach().cpu().squeeze().numpy()
-        else:
-            pred = outputs[0].detach().cpu().squeeze().numpy()
-
+    # Use the model's own infer_image which handles:
+    # - Resize to proper input size (518x1036 for ERP)
+    # - ImageNet normalization (mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225])
+    # - Interpolation back to original resolution
+    m = model.module if isinstance(model, nn.DataParallel) else model
+    pred = m.infer_image(img_bgr_u8)
     return pred.astype(np.float32)
 
 def pred_to_vis(pred: np.ndarray, vis_range: str = "100m", cmap: str = "Spectral"):
@@ -95,9 +86,7 @@ def infer_and_save(model, device, img_path, out_root, idx, vis_range="100m", cma
         print(f"⚠️ Cannot read image: {img_path}")
         return
 
-    img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
-
-    pred = infer_raw(model, device, img_rgb)
+    pred = infer_raw(model, device, img_bgr)
 
     depth_gray, depth_color_rgb = pred_to_vis(pred, vis_range=vis_range, cmap=cmap)
 
