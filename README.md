@@ -97,6 +97,45 @@ Output:
 
 Add `--save_frames` to also save per-frame PNGs.
 
+### Panorama video → per-frame 3D mesh/point cloud sequence
+
+One-click pipeline: runs depth inference on every frame and outputs a `.ply` file per frame.
+
+```bash
+# Outdoor scene (recommended)
+python test/video_to_mesh_sequence.py \
+    --video path/to/panorama.mp4 \
+    --output_dir mesh_output \
+    --max_depth 100 \
+    --clip_depth 10 \
+    --edge_thresh 0.5 \
+    --mesh
+
+# Point cloud instead of mesh (faster, no --mesh flag)
+python test/video_to_mesh_sequence.py \
+    --video path/to/panorama.mp4 \
+    --output_dir pc_output \
+    --max_depth 100 \
+    --clip_depth 10
+```
+
+Key arguments:
+- `--max_depth`: scale factor mapping relative depth [0,1] to meters. Use `100` for outdoor, adjust for indoor.
+- `--clip_depth`: discard points farther than this (meters). `10` works well for most outdoor scenes.
+- `--edge_thresh`: skip mesh faces where adjacent vertices differ by more than `edge_thresh × max_depth` (reduces stretched faces at depth edges). Default `0.5`.
+- `--mesh`: output triangle mesh PLY. Without this flag, outputs binary point cloud PLY.
+- `--max_frames N`: process only the first N frames.
+- `--frame_step N`: process every Nth frame (e.g. `2` = half the frames, twice as fast).
+
+Output structure:
+```
+mesh_output/
+  meshes/           ← 000000.ply, 000001.ply, ... (one per frame)
+  depth_npy/        ← 000000.npy, 000001.npy, ... (raw depth arrays)
+  depth_color/      ← per-frame colorized depth PNGs
+  depth_color.mp4   ← colorized depth preview video
+```
+
 ### Single image → 3D point cloud or mesh
 
 Convert a single ERP image + its depth map to a 3D point cloud (`.ply`):
