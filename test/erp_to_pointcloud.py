@@ -41,10 +41,16 @@ def erp_depth_to_pointcloud(depth: np.ndarray, rgb: np.ndarray, max_depth_m: flo
     u, v = np.meshgrid(u, v)
 
     # ERP -> spherical
-    theta = (u / W) * 2.0 * np.pi - np.pi       # longitude [-pi, pi]
-    phi = (0.5 - v / H) * np.pi                  # latitude  [-pi/2, pi/2]
+    # theta: u=0 -> -pi, u=W/2 -> 0, u=W -> pi  (longitude, left-to-right)
+    # phi matches equilib/CubeComposer convention:
+    #   v=0 (top of ERP image) -> phi=-pi/2 (DOWN/south)
+    #   v=H (bottom of ERP image) -> phi=+pi/2 (UP/north)
+    theta = (u / W) * 2.0 * np.pi - np.pi
+    phi = (v / H) * np.pi - np.pi / 2.0
 
-    # Spherical -> cartesian (right-hand, Y-up)
+    # Spherical -> cartesian matching equilib convention:
+    #   right ERP (u=3W/4, theta=+pi/2) -> x = +d (right in standard viewer)
+    #   bottom ERP (v=H, phi=+pi/2) -> y = +d (up in equilib = sky)
     d = depth_m.astype(np.float64)
     x = d * np.cos(phi) * np.sin(theta)
     y = d * np.sin(phi)
@@ -97,9 +103,12 @@ def erp_depth_to_mesh(depth: np.ndarray, rgb: np.ndarray, max_depth_m: float = 1
     v = np.arange(H, dtype=np.float64)
     u, v = np.meshgrid(u, v)
 
-    # ERP -> cartesian
+    # ERP -> cartesian matching equilib convention:
+    #   theta: u=0 -> -pi, u=W/2 -> 0, u=W -> pi
+    #   phi: v=0 (top) -> -pi/2 (DOWN/ground), v=H (bottom) -> +pi/2 (UP/sky)
+    #   right ERP (u=3W/4, theta=+pi/2) -> x = +d (right in standard viewer)
     theta = (u / W) * 2.0 * np.pi - np.pi
-    phi = (0.5 - v / H) * np.pi
+    phi = (v / H) * np.pi - np.pi / 2.0
     d = depth_m.astype(np.float64)
     x = d * np.cos(phi) * np.sin(theta)
     y = d * np.sin(phi)
