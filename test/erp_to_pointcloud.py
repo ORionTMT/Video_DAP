@@ -10,7 +10,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 
 
-def erp_depth_to_pointcloud(depth: np.ndarray, rgb: np.ndarray, max_depth_m: float = 10.0, clip_depth: float = None):
+def erp_depth_to_pointcloud(depth: np.ndarray, rgb: np.ndarray, max_depth_m: float = 10.0, clip_depth: float = None, minmax_norm: bool = False):
     """
     Convert ERP depth map to 3D point cloud.
 
@@ -28,38 +28,40 @@ def erp_depth_to_pointcloud(depth: np.ndarray, rgb: np.ndarray, max_depth_m: flo
     """
     H, W = depth.shape
 
-    # Normalize depth to [0, max_depth_m]
-    d_min, d_max = depth.min(), depth.max()
-    if d_max - d_min > 1e-8:
-        depth_m = (depth - d_min) / (d_max - d_min) * max_depth_m
+    d = depth.astype(np.float64)
+    if minmax_norm:
+        d_min, d_max = d.min(), d.max()
+        depth_m = (d - d_min) / (d_max - d_min) * max_depth_m if d_max - d_min > 1e-8 else np.zeros_like(d)
     else:
-        depth_m = np.zeros_like(depth)
+        # DAP output is in [0, 1] representing depth / 100m.
+        depth_m = d * max_depth_m
 
     # Build pixel grid
     u = np.arange(W, dtype=np.float64)
     v = np.arange(H, dtype=np.float64)
     u, v = np.meshgrid(u, v)
 
-    # ERP -> spherical
+    # ERP -> spherical (standard convention)
     # theta: u=0 -> -pi, u=W/2 -> 0, u=W -> pi  (longitude, left-to-right)
-    # phi matches equilib/CubeComposer convention:
-    #   v=0 (top of ERP image) -> phi=-pi/2 (DOWN/south)
-    #   v=H (bottom of ERP image) -> phi=+pi/2 (UP/north)
+    # phi:   v=0 (top) -> +pi/2 (sky/up),  v=H (bottom) -> -pi/2 (ground/down)
     theta = (u / W) * 2.0 * np.pi - np.pi
-    phi = (v / H) * np.pi - np.pi / 2.0
+    phi = (0.5 - v / H) * np.pi  # standard ERP: top(v=0)=+pi/2 (sky/up), bottom(v=H)=-pi/2 (ground/down)
 
     # Spherical -> cartesian matching equilib convention:
     #   right ERP (u=3W/4, theta=+pi/2) -> x = +d (right in standard viewer)
     #   bottom ERP (v=H, phi=+pi/2) -> y = +d (up in equilib = sky)
-    d = depth_m.astype(np.float64)
-    x = d * np.cos(phi) * np.sin(theta)
-    y = d * np.sin(phi)
-    z = d * np.cos(phi) * np.cos(theta)
+    x = depth_m * np.cos(phi) * np.sin(theta)
+    y = depth_m * np.sin(phi)
+    z = depth_m * np.cos(phi) * np.cos(theta)
 
     points = np.stack([x, y, z], axis=-1).reshape(-1, 3)
 
     # Colors: BGR -> RGB
     colors = cv2.cvtColor(rgb, cv2.COLOR_BGR2RGB).reshape(-1, 3)
+
+    # Clip far-away points
+    if clip_depth is not None and clip_depth > 0:
+        depth_m[depth_m > clip_depth] = 0.0
 
     # Filter out zero/near-zero depth points
     mask = depth_m.reshape(-1) > 1e-3
@@ -70,7 +72,7 @@ def erp_depth_to_pointcloud(depth: np.ndarray, rgb: np.ndarray, max_depth_m: flo
 
 
 def erp_depth_to_mesh(depth: np.ndarray, rgb: np.ndarray, max_depth_m: float = 10.0,
-                      depth_edge_thresh: float = 0.3, clip_depth: float = None):
+                      depth_edge_thresh: float = 0.3, clip_depth: float = None, minmax_norm: bool = False):
     """
     Convert ERP depth map to a triangle mesh by connecting adjacent pixels.
 
@@ -87,12 +89,13 @@ def erp_depth_to_mesh(depth: np.ndarray, rgb: np.ndarray, max_depth_m: float = 1
     """
     H, W = depth.shape
 
-    # Normalize depth
-    d_min, d_max = depth.min(), depth.max()
-    if d_max - d_min > 1e-8:
-        depth_m = (depth - d_min) / (d_max - d_min) * max_depth_m
+    d = depth.astype(np.float64)
+    if minmax_norm:
+        d_min, d_max = d.min(), d.max()
+        depth_m = (d - d_min) / (d_max - d_min) * max_depth_m if d_max - d_min > 1e-8 else np.zeros_like(d)
     else:
-        depth_m = np.zeros_like(depth)
+        # DAP output is in [0, 1] representing depth / 100m.
+        depth_m = d * max_depth_m
 
     # Clip far-away points (set to 0 so they get filtered by the d > 1e-3 check)
     if clip_depth is not None and clip_depth > 0:
@@ -108,7 +111,7 @@ def erp_depth_to_mesh(depth: np.ndarray, rgb: np.ndarray, max_depth_m: float = 1
     #   phi: v=0 (top) -> -pi/2 (DOWN/ground), v=H (bottom) -> +pi/2 (UP/sky)
     #   right ERP (u=3W/4, theta=+pi/2) -> x = +d (right in standard viewer)
     theta = (u / W) * 2.0 * np.pi - np.pi
-    phi = (v / H) * np.pi - np.pi / 2.0
+    phi = (0.5 - v / H) * np.pi  # standard ERP: top(v=0)=+pi/2 (sky/up), bottom(v=H)=-pi/2 (ground/down)
     d = depth_m.astype(np.float64)
     x = d * np.cos(phi) * np.sin(theta)
     y = d * np.sin(phi)
@@ -130,8 +133,9 @@ def erp_depth_to_mesh(depth: np.ndarray, rgb: np.ndarray, max_depth_m: float = 1
     v2 = (r + 1) * W + (c + 1)
     v3 = (r + 1) * W + c
 
-    # Filter out faces with large depth discontinuities (stretched triangles at object edges)
-    thresh = depth_edge_thresh * max_depth_m
+    # Filter out faces with large depth discontinuities (stretched triangles at object edges).
+    # depth_edge_thresh is an absolute threshold in meters.
+    thresh = depth_edge_thresh
     d_flat = depth_m.ravel()
 
     # Triangle 1: v0-v1-v2
@@ -254,10 +258,12 @@ def main():
     parser.add_argument("--output", default="pointcloud.ply", help="Output PLY path")
     parser.add_argument("--ascii", action="store_true", help="Save as ASCII PLY (default: binary)")
     parser.add_argument("--mesh", action="store_true", help="Output triangle mesh instead of point cloud")
-    parser.add_argument("--edge_thresh", type=float, default=0.3,
-                        help="Depth edge threshold (fraction of max_depth) to skip stretched faces")
+    parser.add_argument("--edge_thresh", type=float, default=1.0,
+                        help="Depth edge threshold in meters: skip faces where adjacent depth diff exceeds this value")
     parser.add_argument("--clip_depth", type=float, default=None,
                         help="Optional max depth to clip (set to 0 to disable, default: no clipping)")
+    parser.add_argument("--minmax_norm", action="store_true",
+                        help="Use min-max normalization instead of direct scaling (for comparison)")
     args = parser.parse_args()
 
     # Load data
@@ -281,11 +287,13 @@ def main():
 
     if args.mesh:
         points, colors, faces = erp_depth_to_mesh(
-            depth, img_bgr, max_depth_m=args.max_depth, depth_edge_thresh=args.edge_thresh, clip_depth=args.clip_depth)
+            depth, img_bgr, max_depth_m=args.max_depth, depth_edge_thresh=args.edge_thresh,
+            clip_depth=args.clip_depth, minmax_norm=args.minmax_norm)
         print(f"Mesh: {points.shape[0]} vertices, {faces.shape[0]} faces")
         save_mesh_ply(args.output, points, colors, faces)
     else:
-        points, colors = erp_depth_to_pointcloud(depth, img_bgr, max_depth_m=args.max_depth, clip_depth=args.clip_depth)
+        points, colors = erp_depth_to_pointcloud(depth, img_bgr, max_depth_m=args.max_depth,
+                                                  clip_depth=args.clip_depth, minmax_norm=args.minmax_norm)
         print(f"Point cloud: {points.shape[0]} points")
         if args.ascii:
             save_ply(args.output, points, colors)

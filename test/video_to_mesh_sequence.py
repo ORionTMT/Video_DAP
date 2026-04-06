@@ -86,8 +86,8 @@ def main():
                         help="Scale factor: relative depth [0,1] → [0, max_depth] meters")
     parser.add_argument("--clip_depth",  type=float, default=None,
                         help="Discard points farther than this (meters). Default: no clip")
-    parser.add_argument("--edge_thresh", type=float, default=0.5,
-                        help="(Mesh only) Skip faces where adjacent depth diff > edge_thresh * max_depth")
+    parser.add_argument("--edge_thresh", type=float, default=1.0,
+                        help="(Mesh only) Skip faces where adjacent depth difference exceeds this value in meters")
 
     # Frame selection
     parser.add_argument("--max_frames",  type=int,   default=None,
