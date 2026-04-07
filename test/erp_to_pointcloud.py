@@ -47,10 +47,9 @@ def erp_depth_to_pointcloud(depth: np.ndarray, rgb: np.ndarray, max_depth_m: flo
     theta = (u / W) * 2.0 * np.pi - np.pi
     phi = (0.5 - v / H) * np.pi  # standard ERP: top(v=0)=+pi/2 (sky/up), bottom(v=H)=-pi/2 (ground/down)
 
-    # Spherical -> cartesian matching equilib convention:
-    #   right ERP (u=3W/4, theta=+pi/2) -> x = +d (right in standard viewer)
-    #   bottom ERP (v=H, phi=+pi/2) -> y = +d (up in equilib = sky)
-    x = depth_m * np.cos(phi) * np.sin(theta)
+    # Spherical -> cartesian: X=right, Y=up, Z=forward (ERP center at +Z).
+    # x is negated to correct inside-out left-right flip of panoramic capture.
+    x = -depth_m * np.cos(phi) * np.sin(theta)
     y = depth_m * np.sin(phi)
     z = depth_m * np.cos(phi) * np.cos(theta)
 
@@ -113,7 +112,8 @@ def erp_depth_to_mesh(depth: np.ndarray, rgb: np.ndarray, max_depth_m: float = 1
     theta = (u / W) * 2.0 * np.pi - np.pi
     phi = (0.5 - v / H) * np.pi  # standard ERP: top(v=0)=+pi/2 (sky/up), bottom(v=H)=-pi/2 (ground/down)
     d = depth_m.astype(np.float64)
-    x = d * np.cos(phi) * np.sin(theta)
+    # x is negated to correct inside-out left-right flip of panoramic capture.
+    x = -d * np.cos(phi) * np.sin(theta)
     y = d * np.sin(phi)
     z = d * np.cos(phi) * np.cos(theta)
 
@@ -150,8 +150,8 @@ def erp_depth_to_mesh(depth: np.ndarray, rgb: np.ndarray, max_depth_m: float = 1
            (np.abs(d_flat[v0] - d_flat[v3]) < thresh) &
            (d_flat[v0] > 1e-3) & (d_flat[v2] > 1e-3) & (d_flat[v3] > 1e-3))
 
-    tri1 = np.stack([v0[ok1], v1[ok1], v2[ok1]], axis=-1)
-    tri2 = np.stack([v0[ok2], v2[ok2], v3[ok2]], axis=-1)
+    tri1 = np.stack([v0[ok1], v2[ok1], v1[ok1]], axis=-1)
+    tri2 = np.stack([v0[ok2], v3[ok2], v2[ok2]], axis=-1)
     faces = np.concatenate([tri1, tri2], axis=0).astype(np.int32)
 
     return points, colors, faces
